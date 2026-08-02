@@ -1,4 +1,4 @@
-# rag-restaurant — Foot-Traffic Analytics Pipeline (AWS Glue, Scala)
+# Foot-Traffic Analytics Pipeline (AWS Glue, Scala)
 
 A sample AWS data pipeline that showcases the kind of work an **AI Data
 Engineer** does day to day: build a Glue ETL pipeline over S3, run real
