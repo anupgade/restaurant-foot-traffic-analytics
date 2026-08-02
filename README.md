@@ -54,6 +54,7 @@ glue_jobs/                     sbt project: the two Scala Glue jobs
   src/main/scala/com/ragrestaurant/glue/FootTrafficConversionJob.scala
   src/main/scala/com/ragrestaurant/glue/HolidayAnomalyDetectionJob.scala
 infra/glue-pipeline.yaml       CloudFormation: S3 bucket, IAM role, Glue jobs, Glue DB, crawler
+infra/placeholder.scala        No-op script Glue's ScriptLocation points to (see Notes below)
 scripts/build_jar.sh           Compiles the Scala jar with sbt
 scripts/deploy.sh              Deploys the stack, uploads jar + sample data
 ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for a plain-English brief
@@ -142,6 +143,8 @@ aws cloudformation deploy \
 
 aws s3 cp glue_jobs/target/scala-2.12/rag-restaurant-glue-jobs.jar \
   "s3://$BUCKET_NAME/scripts/rag-restaurant-glue-jobs.jar"
+aws s3 cp infra/placeholder.scala \
+  "s3://$BUCKET_NAME/scripts/placeholder.scala"
 
 aws s3 cp sample_data/ "s3://$BUCKET_NAME/raw/" --recursive
 ```
@@ -256,6 +259,9 @@ in a few concrete ways:
   least-privilege per job, and job bookmarks are disabled for simplicity
   (each run reprocesses all input). It's structured so each of those is a
   clear, isolated next step rather than a rewrite.
-- `--job-language scala` + `--class` is how AWS Glue is told which class in
-  the uploaded jar to run; `ScriptLocation` points at the jar itself rather
-  than a `.scala` source file.
+- AWS Glue always Scala-*compiles* whatever `ScriptLocation` points to, even
+  for a precompiled-jar workflow — so it can't point at the jar itself
+  (Glue will try to parse the binary as source and fail with a decode
+  error). Instead `ScriptLocation` points at `infra/placeholder.scala` (an
+  unused no-op), the real jar is attached via `--extra-jars`, and
+  `--class` tells Glue which class in that jar to actually run.
