@@ -22,10 +22,14 @@ if [ ! -f "${ROOT_DIR}/glue_jobs/target/scala-2.12/rag-restaurant-glue-jobs.jar"
   "${ROOT_DIR}/scripts/build_jar.sh"
 fi
 
-echo "==> Uploading Glue job jar"
+echo "==> Uploading Glue job jar and placeholder script"
 aws s3 cp \
   "${ROOT_DIR}/glue_jobs/target/scala-2.12/rag-restaurant-glue-jobs.jar" \
   "s3://${BUCKET_NAME}/scripts/rag-restaurant-glue-jobs.jar" \
+  --region "${REGION}"
+aws s3 cp \
+  "${ROOT_DIR}/infra/placeholder.scala" \
+  "s3://${BUCKET_NAME}/scripts/placeholder.scala" \
   --region "${REGION}"
 
 if [ ! -d "${ROOT_DIR}/sample_data" ]; then

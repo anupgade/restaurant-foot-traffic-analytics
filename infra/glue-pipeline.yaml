@@ -73,11 +73,16 @@ Resources:
       GlueVersion: !Ref GlueVersion
       Command:
         Name: glueetl
-        ScriptLocation: !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        # Glue always Scala-compiles whatever ScriptLocation points to, so
+        # this must be real (if unused) Scala source, not the compiled jar.
+        # The actual job class comes from --extra-jars + --class below.
+        ScriptLocation: !Sub "s3://${BucketName}/scripts/placeholder.scala"
         PythonVersion: "3"
       DefaultArguments:
         "--job-language": "scala"
         "--class": "com.ragrestaurant.glue.FootTrafficConversionJob"
+        "--extra-jars": !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        "--user-jars-first": "true"
         "--raw_path": !Sub "s3://${BucketName}/raw"
         "--output_path": !Sub "s3://${BucketName}/processed/conversion_rate"
         "--TempDir": !Sub "s3://${BucketName}/glue-temp/"
@@ -97,11 +102,13 @@ Resources:
       GlueVersion: !Ref GlueVersion
       Command:
         Name: glueetl
-        ScriptLocation: !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        ScriptLocation: !Sub "s3://${BucketName}/scripts/placeholder.scala"
         PythonVersion: "3"
       DefaultArguments:
         "--job-language": "scala"
         "--class": "com.ragrestaurant.glue.HolidayAnomalyDetectionJob"
+        "--extra-jars": !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        "--user-jars-first": "true"
         "--raw_path": !Sub "s3://${BucketName}/raw"
         "--output_path": !Sub "s3://${BucketName}/processed/holiday_anomalies"
         "--TempDir": !Sub "s3://${BucketName}/glue-temp/"
