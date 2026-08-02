@@ -114,7 +114,7 @@ def main():
     parser.add_argument("--anomaly-prefix", default="processed/holiday_anomalies")
     parser.add_argument(
         "--model-id",
-        default="us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+        default="us.anthropic.claude-sonnet-5",
         help=(
             "Bedrock model/inference-profile ID. Anthropic models age out of "
             "Bedrock over time - if you get ResourceNotFoundException, run "
