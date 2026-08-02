@@ -127,8 +127,12 @@ Resources:
       Role: !GetAtt GlueJobRole.Arn
       DatabaseName: !Ref GlueDatabase
       Targets:
+        # Each S3Target becomes its own table, named after the folder. A
+        # single target at processed/ makes the crawler merge both jobs'
+        # output into one "processed" table instead of two separate tables.
         S3Targets:
-          - Path: !Sub "s3://${BucketName}/processed/"
+          - Path: !Sub "s3://${BucketName}/processed/conversion_rate/"
+          - Path: !Sub "s3://${BucketName}/processed/holiday_anomalies/"
       SchemaChangePolicy:
         UpdateBehavior: UPDATE_IN_DATABASE
         DeleteBehavior: LOG
