@@ -54,7 +54,7 @@ glue_jobs/                     sbt project: the two Scala Glue jobs
   src/main/scala/com/ragrestaurant/glue/FootTrafficConversionJob.scala
   src/main/scala/com/ragrestaurant/glue/HolidayAnomalyDetectionJob.scala
 infra/glue-pipeline.yaml       CloudFormation: S3 bucket, IAM role, Glue jobs, Glue DB, crawler
-scripts/build_jar.sh           Compiles the Scala jar via AWS's aws-glue-libs Docker image
+scripts/build_jar.sh           Compiles the Scala jar with sbt
 scripts/deploy.sh              Deploys the stack, uploads jar + sample data
 ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for a plain-English brief
 ```
@@ -63,9 +63,11 @@ ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for 
 
 - AWS account + AWS CLI configured (`aws configure`) with permissions for
   CloudFormation, S3, Glue, IAM, and (for the AI step) Bedrock
-- Docker (only needed to compile the Scala jar — Glue's Scala libraries
-  aren't published to Maven Central, so compilation happens inside AWS's
-  official `aws-glue-libs` image which has them preinstalled)
+- [sbt](https://www.scala-sbt.org/download.html) (and a JDK 8/11/17) to
+  compile the Scala jar. Glue's own classes (`GlueContext`, `DynamicFrame`,
+  `Job`, ...) aren't on Maven Central, so `glue_jobs/build.sbt` resolves them
+  as a `provided` dependency from AWS's own public artifact repo
+  (`aws-glue-etl-artifacts.s3.amazonaws.com`) — no Docker required.
 - Python 3.9+ with `boto3`, `pandas`, `pyarrow` (`pip install boto3 pandas pyarrow s3fs`) for the sample-data generator and AI step
 
 ## Step-by-step deployment
@@ -103,8 +105,16 @@ This produces `stores.csv`, `foot_traffic.csv`, `pos_transactions.csv`, and
 ./scripts/build_jar.sh
 ```
 
-This runs `sbt assembly` inside `public.ecr.aws/glue/aws-glue-libs:glue_libs_4.0.0_image_01`,
-producing `glue_jobs/target/scala-2.12/rag-restaurant-glue-jobs.jar`.
+This runs `sbt assembly`, producing
+`glue_jobs/target/scala-2.12/rag-restaurant-glue-jobs.jar`. The first run
+downloads the Glue/Spark dependency tree and can take a few minutes.
+
+If you'd rather not install sbt locally, you can build inside AWS's official
+`aws-glue-libs` Docker image instead — `./scripts/build_jar.sh` prints the
+exact command when sbt isn't found. That image is amd64-only, so on
+Apple Silicon/arm64 hosts Docker has to emulate it; JVM builds under that
+emulation can be unstable (`--platform linux/amd64` helps but isn't always
+enough) — the native sbt path above avoids that entirely and is recommended.
 
 ### 4. Deploy the stack and upload data
 
