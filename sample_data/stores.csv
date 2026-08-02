@@ -1,0 +1,8 @@
+store_id,store_name,region,city,state
+S001,Downtown Flagship,downtown,Chicago,IL
+S002,Downtown Plaza,downtown,Chicago,IL
+S003,Suburban Crossing,suburban,Naperville,IL
+S004,Suburban Mall,suburban,Schaumburg,IL
+S005,Airport Terminal 2,airport,Chicago,IL
+S006,Campus Union,campus,Champaign,IL
+S007,Downtown Understaffed,downtown,Chicago,IL
