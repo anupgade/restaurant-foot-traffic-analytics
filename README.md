@@ -62,8 +62,10 @@ ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for 
 
 ## Prerequisites
 
-- AWS account + AWS CLI configured (`aws configure`) with permissions for
-  CloudFormation, S3, Glue, IAM, and (for the AI step) Bedrock
+- AWS account + AWS CLI **v2** configured (`aws configure`) with permissions
+  for CloudFormation, S3, Glue, IAM, and (for the AI step) Bedrock. AWS CLI
+  v1, or an old v2 build, won't recognize `aws bedrock ...` at all — check
+  with `aws --version` and `aws bedrock help` if those commands 404.
 - [sbt](https://www.scala-sbt.org/download.html) (and a JDK 8/11/17) to
   compile the Scala jar. Glue's own classes (`GlueContext`, `DynamicFrame`,
   `Job`, ...) aren't on Maven Central, so `glue_jobs/build.sbt` resolves them
@@ -190,8 +192,20 @@ ORDER BY ABS(z_score) DESC;
 
 ### 7. Generate an AI ops brief
 
-Enable model access for a Claude model in the Bedrock console (Model
-access → Manage model access) in your chosen region, then:
+AWS retired the old "Model access" console page — Anthropic models on
+Bedrock now need a one-time use-case/access step done through the
+**Playground** instead of a checkbox:
+
+1. Bedrock console → **Model catalog** → search **Claude** → open any Claude
+   model → **Open in Playground** → send a test message.
+2. If prompted with an access-request/use-case form, fill it out and submit.
+   Some newer models (e.g. Sonnet 5 at time of writing) may stay pending for
+   a review period rather than granting instantly — if that happens, fall
+   back to whichever Claude model *does* work in the Playground for now.
+3. Once a real response comes back in the Playground for a given model,
+   your account can invoke that same model via the API.
+
+Then:
 
 ```bash
 pip install boto3 pandas pyarrow
@@ -200,28 +214,33 @@ python3 ai_integration/bedrock_insights.py \
   --region "$AWS_REGION"
 ```
 
-Anthropic models on Bedrock get retired over time, so the script's default
-`--model-id` may not be current by the time you run this. If you get
-`ResourceNotFoundException`, list what's actually active in your account/region
-and pass one explicitly:
+This reads both Parquet outputs directly from S3 and asks Claude (via
+Bedrock) to produce a short, store-by-store operational brief grouped by
+likely root cause, ending in a ranked action list.
+
+**If it errors**, the two error types mean different things:
+
+- `AccessDeniedException` — your account has IAM permission to call
+  Bedrock, but hasn't been granted entitlement to *that specific model*.
+  Go do the Playground step above for that model.
+- `ResourceNotFoundException` — wrong ID for this region, or the model
+  needs to be invoked through a cross-region **inference profile** (an ID
+  prefixed `us.`/`eu.`/`global.`) rather than the bare model ID.
+
+Either way, find out what's actually usable in your account/region rather
+than guessing IDs:
 
 ```bash
 aws bedrock list-foundation-models --region "$AWS_REGION" \
   --by-provider anthropic --query 'modelSummaries[].modelId'
 
+aws bedrock list-inference-profiles --region "$AWS_REGION" \
+  --query 'inferenceProfileSummaries[].inferenceProfileId'
+
 python3 ai_integration/bedrock_insights.py \
   --bucket "$BUCKET_NAME" --region "$AWS_REGION" \
-  --model-id <model-id-from-above>
+  --model-id <id-from-above>
 ```
-
-Newer Claude models are often only invocable through a cross-region
-**inference profile** (an ID prefixed `us.` or `eu.`) rather than the bare
-model ID — `aws bedrock list-inference-profiles --region "$AWS_REGION"` shows
-those if the plain model ID also 404s.
-
-This reads both Parquet outputs directly from S3 and asks Claude (via
-Bedrock) to produce a short, store-by-store operational brief grouped by
-likely root cause, ending in a ranked action list.
 
 ### 8. Clean up
 
@@ -284,3 +303,20 @@ in a few concrete ways:
   error). Instead `ScriptLocation` points at `infra/placeholder.scala` (an
   unused no-op), the real jar is attached via `--extra-jars`, and
   `--class` tells Glue which class in that jar to actually run.
+- The crawler is given two separate `S3Targets` (`processed/conversion_rate/`
+  and `processed/holiday_anomalies/`) rather than one target at the shared
+  `processed/` prefix — a single shared target makes the crawler merge both
+  jobs' output into one table instead of the two (`conversion_rate`,
+  `holiday_anomalies`) the example Athena queries expect.
+- `ai_integration/bedrock_insights.py` reads S3 via PyArrow's built-in
+  `S3FileSystem` rather than `pandas.read_parquet("s3://...")`, which needs
+  `s3fs`/`fsspec` installed and working correctly to resolve the `s3://`
+  scheme — on newer Python versions that dependency can silently fail and
+  make pandas treat the path as local, producing a confusing
+  `FileNotFoundError`. Going through PyArrow directly avoids that extra
+  dependency entirely.
+- Anthropic model IDs on Bedrock change over time (new versions ship, old
+  ones retire), and newer ones often require a cross-region **inference
+  profile** ID (`us.`/`eu.`/`global.` prefix) instead of the bare model ID.
+  `--model-id` is fully overridable for this reason — see step 7 above if
+  the checked-in default has gone stale by the time you run this.
