@@ -69,7 +69,7 @@ ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for 
   `Job`, ...) aren't on Maven Central, so `glue_jobs/build.sbt` resolves them
   as a `provided` dependency from AWS's own public artifact repo
   (`aws-glue-etl-artifacts.s3.amazonaws.com`) — no Docker required.
-- Python 3.9+ with `boto3`, `pandas`, `pyarrow` (`pip install boto3 pandas pyarrow s3fs`) for the sample-data generator and AI step
+- Python 3.9+ with `boto3`, `pandas`, `pyarrow` (`pip install boto3 pandas pyarrow`) for the sample-data generator and AI step
 
 ## Step-by-step deployment
 
@@ -194,7 +194,7 @@ Enable model access for a Claude model in the Bedrock console (Model
 access → Manage model access) in your chosen region, then:
 
 ```bash
-pip install boto3 pandas pyarrow s3fs
+pip install boto3 pandas pyarrow
 python3 ai_integration/bedrock_insights.py \
   --bucket "$BUCKET_NAME" \
   --region "$AWS_REGION"

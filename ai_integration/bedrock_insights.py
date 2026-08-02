@@ -13,7 +13,7 @@ Usage:
         --anomaly-prefix processed/holiday_anomalies \
         --model-id anthropic.claude-3-5-sonnet-20241022-v2:0
 
-Requires: boto3, pandas, pyarrow (`pip install boto3 pandas pyarrow s3fs`)
+Requires: boto3, pandas, pyarrow (`pip install boto3 pandas pyarrow`)
 and Bedrock model access enabled for the chosen model in your AWS account/region.
 """
 import argparse
@@ -21,11 +21,25 @@ import json
 
 import boto3
 import pandas as pd
+import pyarrow.fs as pafs
+import pyarrow.parquet as pq
+from pyarrow.lib import ArrowIOError
 
 
-def read_parquet_from_s3(bucket: str, prefix: str) -> pd.DataFrame:
-    path = f"s3://{bucket}/{prefix}/"
-    return pd.read_parquet(path)
+def read_parquet_from_s3(bucket: str, prefix: str, region: str) -> pd.DataFrame:
+    # Uses pyarrow's built-in Arrow-native S3 filesystem rather than
+    # pandas' fsspec/s3fs path so there's no extra dependency to install
+    # or version-mismatch with pyarrow.
+    s3 = pafs.S3FileSystem(region=region)
+    try:
+        table = pq.read_table(f"{bucket}/{prefix}", filesystem=s3)
+    except (FileNotFoundError, ArrowIOError) as e:
+        raise SystemExit(
+            f"Could not read s3://{bucket}/{prefix}/ - {e}\n"
+            "Check that the Glue job actually wrote output there: "
+            f"aws s3 ls s3://{bucket}/{prefix}/ --recursive"
+        )
+    return table.to_pandas()
 
 
 def summarize_conversion(df: pd.DataFrame, top_n: int = 10) -> str:
@@ -89,8 +103,8 @@ def main():
     parser.add_argument("--region", default="us-east-1")
     args = parser.parse_args()
 
-    conversion_df = read_parquet_from_s3(args.bucket, args.conversion_prefix)
-    anomaly_df = read_parquet_from_s3(args.bucket, args.anomaly_prefix)
+    conversion_df = read_parquet_from_s3(args.bucket, args.conversion_prefix, args.region)
+    anomaly_df = read_parquet_from_s3(args.bucket, args.anomaly_prefix, args.region)
 
     prompt = build_prompt(
         summarize_conversion(conversion_df),
