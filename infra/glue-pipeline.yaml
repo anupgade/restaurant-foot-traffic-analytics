@@ -1,0 +1,139 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Sample foot-traffic analytics pipeline: S3 raw/processed zones, two Scala
+  AWS Glue jobs (conversion rate, holiday anomaly detection), a Glue Data
+  Catalog database, and a crawler over the processed output for Athena.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: rag-restaurant-foot-traffic
+  BucketName:
+    Type: String
+    Description: Globally-unique S3 bucket name to create for this project.
+  GlueVersion:
+    Type: String
+    Default: "4.0"
+
+Resources:
+
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  GlueJobRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-glue-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+      Policies:
+        - PolicyName: !Sub "${ProjectName}-s3-access"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                  - s3:DeleteObject
+                Resource:
+                  - !GetAtt DataBucket.Arn
+                  - !Sub "${DataBucket.Arn}/*"
+
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        # Glue/Athena database identifiers only allow [a-zA-Z0-9_], so
+        # hyphens in ProjectName are swapped for underscores here.
+        Name: !Join ["_", !Split ["-", !Sub "${ProjectName}_db"]]
+        Description: Processed foot-traffic / conversion / anomaly tables
+
+  FootTrafficConversionJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-conversion-rate"
+      Role: !GetAtt GlueJobRole.Arn
+      GlueVersion: !Ref GlueVersion
+      Command:
+        Name: glueetl
+        ScriptLocation: !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        PythonVersion: "3"
+      DefaultArguments:
+        "--job-language": "scala"
+        "--class": "com.ragrestaurant.glue.FootTrafficConversionJob"
+        "--raw_path": !Sub "s3://${BucketName}/raw"
+        "--output_path": !Sub "s3://${BucketName}/processed/conversion_rate"
+        "--TempDir": !Sub "s3://${BucketName}/glue-temp/"
+        "--job-bookmark-option": "job-bookmark-disable"
+        "--enable-metrics": "true"
+        "--enable-continuous-cloudwatch-log": "true"
+      MaxRetries: 0
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 30
+
+  HolidayAnomalyDetectionJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-holiday-anomaly"
+      Role: !GetAtt GlueJobRole.Arn
+      GlueVersion: !Ref GlueVersion
+      Command:
+        Name: glueetl
+        ScriptLocation: !Sub "s3://${BucketName}/scripts/rag-restaurant-glue-jobs.jar"
+        PythonVersion: "3"
+      DefaultArguments:
+        "--job-language": "scala"
+        "--class": "com.ragrestaurant.glue.HolidayAnomalyDetectionJob"
+        "--raw_path": !Sub "s3://${BucketName}/raw"
+        "--output_path": !Sub "s3://${BucketName}/processed/holiday_anomalies"
+        "--TempDir": !Sub "s3://${BucketName}/glue-temp/"
+        "--job-bookmark-option": "job-bookmark-disable"
+        "--enable-metrics": "true"
+        "--enable-continuous-cloudwatch-log": "true"
+      MaxRetries: 0
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 30
+
+  ProcessedDataCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: !Sub "${ProjectName}-processed-crawler"
+      Role: !GetAtt GlueJobRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      Targets:
+        S3Targets:
+          - Path: !Sub "s3://${BucketName}/processed/"
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+
+Outputs:
+  BucketName:
+    Value: !Ref DataBucket
+  GlueDatabaseName:
+    Value: !Ref GlueDatabase
+  ConversionJobName:
+    Value: !Ref FootTrafficConversionJob
+  AnomalyJobName:
+    Value: !Ref HolidayAnomalyDetectionJob
+  CrawlerName:
+    Value: !Ref ProcessedDataCrawler
