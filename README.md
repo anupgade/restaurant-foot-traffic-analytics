@@ -200,6 +200,25 @@ python3 ai_integration/bedrock_insights.py \
   --region "$AWS_REGION"
 ```
 
+Anthropic models on Bedrock get retired over time, so the script's default
+`--model-id` may not be current by the time you run this. If you get
+`ResourceNotFoundException`, list what's actually active in your account/region
+and pass one explicitly:
+
+```bash
+aws bedrock list-foundation-models --region "$AWS_REGION" \
+  --by-provider anthropic --query 'modelSummaries[].modelId'
+
+python3 ai_integration/bedrock_insights.py \
+  --bucket "$BUCKET_NAME" --region "$AWS_REGION" \
+  --model-id <model-id-from-above>
+```
+
+Newer Claude models are often only invocable through a cross-region
+**inference profile** (an ID prefixed `us.` or `eu.`) rather than the bare
+model ID — `aws bedrock list-inference-profiles --region "$AWS_REGION"` shows
+those if the plain model ID also 404s.
+
 This reads both Parquet outputs directly from S3 and asks Claude (via
 Bedrock) to produce a short, store-by-store operational brief grouped by
 likely root cause, ending in a ranked action list.

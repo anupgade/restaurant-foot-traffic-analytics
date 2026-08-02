@@ -89,7 +89,20 @@ def call_bedrock(prompt: str, model_id: str, region: str) -> str:
         "max_tokens": 1500,
         "messages": [{"role": "user", "content": prompt}],
     }
-    response = client.invoke_model(modelId=model_id, body=json.dumps(body))
+    try:
+        response = client.invoke_model(modelId=model_id, body=json.dumps(body))
+    except client.exceptions.ResourceNotFoundException:
+        raise SystemExit(
+            f"Model '{model_id}' isn't available in {region} (retired, not "
+            "enabled, or wrong ID for this region). List currently active "
+            "Anthropic models and pass one explicitly with --model-id:\n\n"
+            f"  aws bedrock list-foundation-models --region {region} "
+            "--by-provider anthropic --query 'modelSummaries[].modelId'\n\n"
+            "Newer Claude models on Bedrock are often only invocable through "
+            "a cross-region inference profile (an ID prefixed 'us.' or "
+            "'eu.') rather than the bare model ID - "
+            f"`aws bedrock list-inference-profiles --region {region}` shows those."
+        )
     payload = json.loads(response["body"].read())
     return payload["content"][0]["text"]
 
@@ -99,7 +112,16 @@ def main():
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--conversion-prefix", default="processed/conversion_rate")
     parser.add_argument("--anomaly-prefix", default="processed/holiday_anomalies")
-    parser.add_argument("--model-id", default="anthropic.claude-3-5-sonnet-20241022-v2:0")
+    parser.add_argument(
+        "--model-id",
+        default="us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+        help=(
+            "Bedrock model/inference-profile ID. Anthropic models age out of "
+            "Bedrock over time - if you get ResourceNotFoundException, run "
+            "`aws bedrock list-foundation-models --by-provider anthropic` "
+            "to find a currently active one and pass it here."
+        ),
+    )
     parser.add_argument("--region", default="us-east-1")
     args = parser.parse_args()
 
