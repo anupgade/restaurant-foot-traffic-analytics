@@ -249,47 +249,6 @@ aws s3 rm "s3://$BUCKET_NAME" --recursive
 aws cloudformation delete-stack --stack-name rag-restaurant-foot-traffic --region "$AWS_REGION"
 ```
 
-## Where AI fits in this project
-
-The Glue jobs are deliberately deterministic — joins, windowed averages,
-z-scores. That's the right tool for "what happened." AI adds value on top,
-in a few concrete ways:
-
-1. **Narrative ops briefs (implemented here)** — `ai_integration/bedrock_insights.py`
-   reads the Parquet output and asks Claude via **Amazon Bedrock** to turn
-   rows of numbers into a store manager's Monday-morning brief, grouped by
-   likely root cause with a ranked action list. This is the highest-leverage,
-   lowest-effort integration: the hard analytical work is already done by
-   Glue, the LLM just needs to explain and prioritize it.
-
-2. **Natural-language querying over Athena** — wire a Bedrock model (via
-   the Converse API or a Bedrock Agent) to translate a question like *"which
-   stores had the worst July 4th anomaly?"* into the Athena SQL shown above,
-   run it, and return the answer in prose. This is a natural fit for
-   Bedrock's **Agents + Action Groups** feature, using an Athena query as
-   the tool the agent calls.
-
-3. **RAG over store-level context** (matches this repo's name/theme) —
-   index store metadata, past incident notes, or manager comments in a
-   vector store (e.g. **Bedrock Knowledge Bases** on OpenSearch Serverless),
-   and let the LLM cross-reference a flagged anomaly against known context
-   ("this store's sign was reported broken on this date") before generating
-   the brief — turning a statistical flag into a grounded explanation
-   instead of a guess.
-
-4. **ML-based anomaly scoring as a v2** — the current anomaly job uses a
-   z-score against a group mean/stddev, which is transparent and a good
-   baseline. A natural evolution is a lightweight model (e.g. isolation
-   forest or Prophet-style seasonal decomposition run in **SageMaker**) that
-   learns per-store seasonality directly rather than relying on hand-picked
-   holiday-type buckets, with the model artifact versioned and redeployed
-   through a SageMaker pipeline — the MLOps half of this role.
-
-5. **Conversational dashboard** — expose the Athena tables through
-   **Amazon Q in QuickSight** (or a small Bedrock-backed Streamlit app) so a
-   non-technical regional manager can ask "show me stores with a service
-   problem this week" without knowing SQL.
-
 ## Notes
 
 - This is a sample/demo project, not production-hardened: no CI/CD, no
