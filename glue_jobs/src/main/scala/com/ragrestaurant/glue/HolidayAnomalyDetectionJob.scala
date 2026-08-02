@@ -66,6 +66,10 @@ object HolidayAnomalyDetectionJob {
     val holidayActuals = withHoliday
       .filter($"holiday_name".isNotNull)
       .join(weekdayBaseline, Seq("store_id", "daypart", "day_of_week"), "inner")
+      // traffic and stores both carry a "region" column; drop the
+      // traffic-side copy so the join below doesn't produce an ambiguous
+      // duplicate (stores.region is the authoritative one).
+      .drop("region")
       .join(stores, Seq("store_id"), "left")
       .withColumn(
         "deviation_pct",
