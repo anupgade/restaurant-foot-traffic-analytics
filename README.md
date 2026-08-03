@@ -1,7 +1,6 @@
 # Foot-Traffic Analytics Pipeline (AWS Glue, Scala, S3, Athena, Bedrock)
 
-A sample AWS data pipeline that showcases the kind of work an **AI Data
-Engineer** does day to day: build a Glue ETL pipeline over S3, run real
+A sample AWS data pipeline that showcases: a Glue ETL pipeline over S3, run real
 analytical logic (not just pass-through copies), and put an LLM on top of
 the output to turn numbers into an operational brief.
 
