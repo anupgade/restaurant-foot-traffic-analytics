@@ -57,6 +57,7 @@ infra/placeholder.scala        No-op script Glue's ScriptLocation points to (see
 scripts/build_jar.sh           Compiles the Scala jar with sbt
 scripts/deploy.sh              Deploys the stack, uploads jar + sample data
 ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for a plain-English brief
+ai_integration/athena_nl_query.py    Ask a question in English, get it translated to Athena SQL, run, and answered
 ```
 
 ## Prerequisites
@@ -241,7 +242,40 @@ python3 ai_integration/bedrock_insights.py \
   --model-id <id-from-above>
 ```
 
-### 8. Clean up
+### 8. Ask questions in plain English (natural-language-to-SQL over Athena)
+
+`ai_integration/athena_nl_query.py` takes a question, asks Bedrock to write
+the Athena SQL for it against the real Glue Data Catalog schema, actually
+runs the query, then asks Bedrock again to turn the result rows into a
+plain-English answer. Unlike `bedrock_insights.py` (which only sees
+pre-flagged rows), this can query the full tables.
+
+```bash
+python3 ai_integration/athena_nl_query.py \
+  --database rag_restaurant_foot_traffic_db \
+  --athena-output "s3://$BUCKET_NAME/athena-results/" \
+  --region "$AWS_REGION" \
+  "Which stores had the worst July 4th anomaly?"
+```
+
+Other things to try:
+
+```bash
+python3 ai_integration/athena_nl_query.py \
+  --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
+  "Which store has the biggest gap between conversion_rate_pct and its region average, and at which daypart?"
+
+python3 ai_integration/athena_nl_query.py \
+  --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
+  "List every store flagged with an operational issue, sorted by how bad the conversion rate is"
+```
+
+It prints the generated SQL, the raw result rows, and the final answer, so
+you can sanity-check what the model actually queried rather than trusting
+the answer blindly. Uses the same Bedrock access/model-ID handling as step 7
+above — see there if you hit `AccessDeniedException`/`ResourceNotFoundException`.
+
+### 9. Clean up
 
 ```bash
 aws s3 rm "s3://$BUCKET_NAME" --recursive
