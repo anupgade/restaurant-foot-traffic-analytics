@@ -78,6 +78,14 @@ def call_bedrock(prompt: str, model_id: str, region: str, max_tokens: int = 800)
     return payload["content"][0]["text"]
 
 
+NOT_APPLICABLE = "NOT_APPLICABLE"
+KNOWN_TABLES = ("conversion_rate", "holiday_anomalies")
+
+
+class NotApplicableError(Exception):
+    """Raised when the question isn't answerable from this project's data."""
+
+
 def generate_sql(question: str, database: str, model_id: str, region: str) -> str:
     prompt = f"""You write Amazon Athena SQL (the engine this workgroup runs does NOT support \
 ILIKE - for case-insensitive text matching use LOWER(column) LIKE LOWER('%pattern%') instead). \
@@ -85,6 +93,12 @@ Given the schema below and a question, output ONLY the SQL query - no explanatio
 code fences, no trailing semicolon requirement either way. Reference tables as \
 {database}.<table_name>. Keep it read-only (SELECT only). Add a sensible LIMIT (e.g. 20) unless \
 the question implies an aggregate that returns few rows.
+
+The schema below is the ONLY data you have access to - restaurant foot-traffic, POS conversion \
+rates, and holiday/event traffic anomalies. If the question cannot be answered from this schema \
+(general knowledge, unrelated topics, anything not about this store data), do not guess, invent \
+a constant, or answer from your own knowledge. Instead output exactly the single token \
+{NOT_APPLICABLE} and nothing else.
 
 SCHEMA:
 {SCHEMA}
@@ -99,7 +113,17 @@ SQL:"""
         sql = sql.split("\n", 1)[1] if "\n" in sql else sql
         if sql.lower().startswith("sql"):
             sql = sql.split("\n", 1)[1]
-    return sql.strip().rstrip(";")
+    sql = sql.strip().rstrip(";")
+
+    if NOT_APPLICABLE in sql.upper() or not any(t in sql.lower() for t in KNOWN_TABLES):
+        # Defense in depth: even if the model ignores the instruction above
+        # and writes SQL that doesn't touch either known table (e.g. a bare
+        # SELECT 'Topeka' AS answer), treat it the same as a refusal rather
+        # than let a fabricated result flow through to Athena and get
+        # reported back as if it came from this project's data.
+        raise NotApplicableError(question)
+
+    return sql
 
 
 def repair_sql(question: str, database: str, bad_sql: str, error: str, model_id: str, region: str) -> str:
@@ -210,7 +234,14 @@ def main():
     parser.add_argument("--model-id", default="us.anthropic.claude-sonnet-4-6")
     args = parser.parse_args()
 
-    sql = generate_sql(args.question, args.database, args.model_id, args.region)
+    try:
+        sql = generate_sql(args.question, args.database, args.model_id, args.region)
+    except NotApplicableError:
+        raise SystemExit(
+            "That question isn't answerable from this project's data (restaurant "
+            "foot-traffic, POS conversion rates, and holiday anomalies only). "
+            "Try one of the example questions in README.md step 8."
+        )
     print("\n===== GENERATED SQL =====\n")
     print(sql)
 

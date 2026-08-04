@@ -299,6 +299,12 @@ local-event spike) are the specific scenarios seeded into
 `data/generate_sample_data.py`, so they're good ones to sanity-check the
 answer actually matches what you'd expect.
 
+The script refuses off-topic questions (e.g. "what is the capital of
+Kansas?") rather than answering from the model's general knowledge — it's
+instructed to only use the schema above, and as a backstop it also checks
+the generated SQL actually references `conversion_rate` or
+`holiday_anomalies` before running anything through Athena.
+
 ### 9. Clean up
 
 ```bash
