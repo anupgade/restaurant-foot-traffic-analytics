@@ -167,7 +167,16 @@ aws glue get-job-runs --job-name rag-restaurant-foot-traffic-conversion-rate \
 
 Each takes a few minutes on `G.1X` workers. Output lands at
 `s3://$BUCKET_NAME/processed/conversion_rate/` and
-`s3://$BUCKET_NAME/processed/holiday_anomalies/`, partitioned by `region`.
+`s3://$BUCKET_NAME/processed/holiday_anomalies/`, partitioned by `region`,
+written as Parquet.
+
+What each job's Parquet output actually contains:
+- `conversion_rate/` — one row per store/date/daypart, with `visit_count`,
+  `order_count`, `conversion_rate_pct`, the store/regional baselines, and the
+  `diagnosis` classification. Partitioned by `region`.
+- `holiday_anomalies/` — one row per store/holiday occurrence, with
+  `visit_count`, `baseline_visits`, `deviation_pct`, `z_score`, and
+  `anomaly_flag`. Also partitioned by `region`.
 
 ### 6. Crawl the output and query with Athena
 
