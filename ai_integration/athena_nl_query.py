@@ -22,6 +22,7 @@ import json
 import time
 
 import boto3
+import botocore.exceptions
 
 # Kept in sync with the columns FootTrafficConversionJob.scala and
 # HolidayAnomalyDetectionJob.scala actually write - giving the model the
@@ -91,7 +92,7 @@ SCHEMA:
 QUESTION: {question}
 
 SQL:"""
-    sql = call_bedrock(prompt, model_id, region, max_tokens=400).strip()
+    sql = call_bedrock(prompt, model_id, region, max_tokens=1200).strip()
     # Strip markdown fences if the model added them anyway.
     if sql.startswith("```"):
         sql = sql.strip("`")
@@ -117,7 +118,7 @@ ATHENA ERROR:
 {error}
 
 CORRECTED SQL:"""
-    sql = call_bedrock(prompt, model_id, region, max_tokens=400).strip()
+    sql = call_bedrock(prompt, model_id, region, max_tokens=1200).strip()
     if sql.startswith("```"):
         sql = sql.strip("`")
         sql = sql.split("\n", 1)[1] if "\n" in sql else sql
@@ -128,11 +129,18 @@ CORRECTED SQL:"""
 
 def run_athena_query(sql: str, database: str, output_location: str, region: str):
     client = boto3.client("athena", region_name=region)
-    exec_id = client.start_query_execution(
-        QueryString=sql,
-        QueryExecutionContext={"Database": database},
-        ResultConfiguration={"OutputLocation": output_location},
-    )["QueryExecutionId"]
+    try:
+        exec_id = client.start_query_execution(
+            QueryString=sql,
+            QueryExecutionContext={"Database": database},
+            ResultConfiguration={"OutputLocation": output_location},
+        )["QueryExecutionId"]
+    except botocore.exceptions.ClientError as e:
+        # Syntax/validation errors (e.g. a truncated or malformed query) are
+        # rejected synchronously here, before a query execution even starts -
+        # a different path than the FAILED-state case below, but it should
+        # go through the same repair/retry flow in main().
+        raise AthenaQueryError(e.response["Error"].get("Message", str(e)))
 
     while True:
         status = client.get_query_execution(QueryExecutionId=exec_id)["QueryExecution"]["Status"]
