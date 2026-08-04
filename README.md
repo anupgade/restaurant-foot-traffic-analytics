@@ -255,25 +255,49 @@ python3 ai_integration/athena_nl_query.py \
   --database rag_restaurant_foot_traffic_db \
   --athena-output "s3://$BUCKET_NAME/athena-results/" \
   --region "$AWS_REGION" \
-  "Which stores had the worst July 4th anomaly?"
+  "Which stores had the best sell on July 4th?"
 ```
 
-Other things to try:
+It: (1) sends your question + the real table schema to Bedrock and gets back
+SQL, (2) runs that SQL through Athena for real, (3) sends the result rows
+back to Bedrock to phrase a plain-English answer — printing all three stages
+so you can verify what it actually queried, not just trust the final answer.
+Try it once your Glue jobs + crawler have already run (steps 5–6), since it
+needs `conversion_rate` and `holiday_anomalies` populated in the Data
+Catalog.
 
+More questions to try:
+
+**Conversion rate / operational issues** (uses the `conversion_rate` table)
 ```bash
 python3 ai_integration/athena_nl_query.py \
-  --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
-  "Which store has the biggest gap between conversion_rate_pct and its region average, and at which daypart?"
-
-python3 ai_integration/athena_nl_query.py \
-  --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
-  "List every store flagged with an operational issue, sorted by how bad the conversion rate is"
+  --database rag_restaurant_foot_traffic_db --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
+  "Which stores have an operational issue — high traffic but low conversion?"
 ```
+- "Show me every store/daypart flagged as a conversion problem, worst first."
+- "Which daypart has the most conversion issues across all stores?"
+- "Compare S007's conversion rate to its region average — how bad is it?"
+- "Which stores are underperforming purely due to low demand, not staffing?"
+- "What's the average conversion rate by region?"
+- "Which region has the healthiest lunch conversion rate?"
 
-It prints the generated SQL, the raw result rows, and the final answer, so
-you can sanity-check what the model actually queried rather than trusting
-the answer blindly. Uses the same Bedrock access/model-ID handling as step 7
-above — see there if you hit `AccessDeniedException`/`ResourceNotFoundException`.
+**Holiday / anomaly detection** (uses the `holiday_anomalies` table)
+- "Which stores had the worst July 4th anomaly?"
+- "Which store looked closed on a holiday based on traffic data?"
+- "List every negative anomaly, sorted by how extreme the z-score is."
+- "Did any store see an unexpected local-event traffic spike?"
+- "What's the expected traffic deviation for suburban stores on fireworks holidays, and which stores broke that pattern?"
+- "Show all anomalies for Thanksgiving across every store."
+- "Which region reacts most differently to holidays compared to its normal pattern?"
+
+**Cross-cutting**
+- "Give me a one-line status for every store: any conversion or holiday issues?"
+- "Which store needs the most attention this month, combining both conversion and holiday signals?"
+
+A few of these (S007's staffing penalty, S003's July 4th closure, S002's
+local-event spike) are the specific scenarios seeded into
+`data/generate_sample_data.py`, so they're good ones to sanity-check the
+answer actually matches what you'd expect.
 
 ### 9. Clean up
 
