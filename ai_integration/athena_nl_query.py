@@ -48,6 +48,10 @@ Table holiday_anomalies (store_id, holiday occurrence level):
 """
 
 
+class AthenaQueryError(Exception):
+    """Raised when an Athena query execution fails; carries the reason Athena gave."""
+
+
 def call_bedrock(prompt: str, model_id: str, region: str, max_tokens: int = 800) -> str:
     client = boto3.client("bedrock-runtime", region_name=region)
     body = {
@@ -74,11 +78,12 @@ def call_bedrock(prompt: str, model_id: str, region: str, max_tokens: int = 800)
 
 
 def generate_sql(question: str, database: str, model_id: str, region: str) -> str:
-    prompt = f"""You write Amazon Athena (Presto/Trino dialect) SQL. Given the schema below \
-and a question, output ONLY the SQL query - no explanation, no markdown code fences, \
-no trailing semicolon requirement either way. Reference tables as {database}.<table_name>. \
-Keep it read-only (SELECT only). Add a sensible LIMIT (e.g. 20) unless the question implies \
-an aggregate that returns few rows.
+    prompt = f"""You write Amazon Athena SQL (the engine this workgroup runs does NOT support \
+ILIKE - for case-insensitive text matching use LOWER(column) LIKE LOWER('%pattern%') instead). \
+Given the schema below and a question, output ONLY the SQL query - no explanation, no markdown \
+code fences, no trailing semicolon requirement either way. Reference tables as \
+{database}.<table_name>. Keep it read-only (SELECT only). Add a sensible LIMIT (e.g. 20) unless \
+the question implies an aggregate that returns few rows.
 
 SCHEMA:
 {SCHEMA}
@@ -88,6 +93,31 @@ QUESTION: {question}
 SQL:"""
     sql = call_bedrock(prompt, model_id, region, max_tokens=400).strip()
     # Strip markdown fences if the model added them anyway.
+    if sql.startswith("```"):
+        sql = sql.strip("`")
+        sql = sql.split("\n", 1)[1] if "\n" in sql else sql
+        if sql.lower().startswith("sql"):
+            sql = sql.split("\n", 1)[1]
+    return sql.strip().rstrip(";")
+
+
+def repair_sql(question: str, database: str, bad_sql: str, error: str, model_id: str, region: str) -> str:
+    prompt = f"""This Amazon Athena SQL query failed. Fix it. Output ONLY the corrected SQL - \
+no explanation, no markdown code fences. Reference tables as {database}.<table_name>.
+
+SCHEMA:
+{SCHEMA}
+
+ORIGINAL QUESTION: {question}
+
+FAILED SQL:
+{bad_sql}
+
+ATHENA ERROR:
+{error}
+
+CORRECTED SQL:"""
+    sql = call_bedrock(prompt, model_id, region, max_tokens=400).strip()
     if sql.startswith("```"):
         sql = sql.strip("`")
         sql = sql.split("\n", 1)[1] if "\n" in sql else sql
@@ -113,7 +143,7 @@ def run_athena_query(sql: str, database: str, output_location: str, region: str)
 
     if state != "SUCCEEDED":
         reason = status.get("StateChangeReason", "unknown error")
-        raise SystemExit(f"Athena query failed ({state}): {reason}\n\nSQL was:\n{sql}")
+        raise AthenaQueryError(reason)
 
     columns = None
     rows = []
@@ -176,7 +206,18 @@ def main():
     print("\n===== GENERATED SQL =====\n")
     print(sql)
 
-    columns, rows = run_athena_query(sql, args.database, args.athena_output, args.region)
+    try:
+        columns, rows = run_athena_query(sql, args.database, args.athena_output, args.region)
+    except AthenaQueryError as e:
+        print(f"\n(Query failed: {e} - asking the model to fix it and retrying once)")
+        sql = repair_sql(args.question, args.database, sql, str(e), args.model_id, args.region)
+        print("\n===== CORRECTED SQL =====\n")
+        print(sql)
+        try:
+            columns, rows = run_athena_query(sql, args.database, args.athena_output, args.region)
+        except AthenaQueryError as e2:
+            raise SystemExit(f"Athena query failed again: {e2}\n\nSQL was:\n{sql}")
+
     print("\n===== QUERY RESULTS =====\n")
     print(format_results(columns, rows))
 
