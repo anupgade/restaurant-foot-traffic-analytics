@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+target/
+.bsp/
+.metals/
+.bloop/
