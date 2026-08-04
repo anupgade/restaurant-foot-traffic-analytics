@@ -57,6 +57,7 @@ infra/placeholder.scala        No-op script Glue's ScriptLocation points to (see
 scripts/build_jar.sh           Compiles the Scala jar with sbt
 scripts/deploy.sh              Deploys the stack, uploads jar + sample data
 ai_integration/bedrock_insights.py   Reads Glue output, asks Bedrock/Claude for a plain-English brief
+ai_integration/athena_nl_query.py    Ask a question in English, get it translated to Athena SQL, run, and answered
 ```
 
 ## Prerequisites
@@ -241,7 +242,70 @@ python3 ai_integration/bedrock_insights.py \
   --model-id <id-from-above>
 ```
 
-### 8. Clean up
+### 8. Ask questions in plain English (natural-language-to-SQL over Athena)
+
+`ai_integration/athena_nl_query.py` takes a question, asks Bedrock to write
+the Athena SQL for it against the real Glue Data Catalog schema, actually
+runs the query, then asks Bedrock again to turn the result rows into a
+plain-English answer. Unlike `bedrock_insights.py` (which only sees
+pre-flagged rows), this can query the full tables.
+
+```bash
+python3 ai_integration/athena_nl_query.py \
+  --database rag_restaurant_foot_traffic_db \
+  --athena-output "s3://$BUCKET_NAME/athena-results/" \
+  --region "$AWS_REGION" \
+  "Which stores had the best sell on July 4th?"
+```
+
+It: (1) sends your question + the real table schema to Bedrock and gets back
+SQL, (2) runs that SQL through Athena for real, (3) sends the result rows
+back to Bedrock to phrase a plain-English answer — printing all three stages
+so you can verify what it actually queried, not just trust the final answer.
+Try it once your Glue jobs + crawler have already run (steps 5–6), since it
+needs `conversion_rate` and `holiday_anomalies` populated in the Data
+Catalog.
+
+More questions to try:
+
+**Conversion rate / operational issues** (uses the `conversion_rate` table)
+```bash
+python3 ai_integration/athena_nl_query.py \
+  --database rag_restaurant_foot_traffic_db --athena-output "s3://$BUCKET_NAME/athena-results/" --region "$AWS_REGION" \
+  "Which stores have an operational issue — high traffic but low conversion?"
+```
+- "Show me every store/daypart flagged as a conversion problem, worst first."
+- "Which daypart has the most conversion issues across all stores?"
+- "Compare S007's conversion rate to its region average — how bad is it?"
+- "Which stores are underperforming purely due to low demand, not staffing?"
+- "What's the average conversion rate by region?"
+- "Which region has the healthiest lunch conversion rate?"
+
+**Holiday / anomaly detection** (uses the `holiday_anomalies` table)
+- "Which stores had the worst July 4th anomaly?"
+- "Which store looked closed on a holiday based on traffic data?"
+- "List every negative anomaly, sorted by how extreme the z-score is."
+- "Did any store see an unexpected local-event traffic spike?"
+- "What's the expected traffic deviation for suburban stores on fireworks holidays, and which stores broke that pattern?"
+- "Show all anomalies for Thanksgiving across every store."
+- "Which region reacts most differently to holidays compared to its normal pattern?"
+
+**Cross-cutting**
+- "Give me a one-line status for every store: any conversion or holiday issues?"
+- "Which store needs the most attention this month, combining both conversion and holiday signals?"
+
+A few of these (S007's staffing penalty, S003's July 4th closure, S002's
+local-event spike) are the specific scenarios seeded into
+`data/generate_sample_data.py`, so they're good ones to sanity-check the
+answer actually matches what you'd expect.
+
+The script refuses off-topic questions (e.g. "what is the capital of
+Kansas?") rather than answering from the model's general knowledge — it's
+instructed to only use the schema above, and as a backstop it also checks
+the generated SQL actually references `conversion_rate` or
+`holiday_anomalies` before running anything through Athena.
+
+### 9. Clean up
 
 ```bash
 aws s3 rm "s3://$BUCKET_NAME" --recursive
