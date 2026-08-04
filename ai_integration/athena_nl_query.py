@@ -239,8 +239,7 @@ def main():
     except NotApplicableError:
         raise SystemExit(
             "That question isn't answerable from this project's data (restaurant "
-            "foot-traffic, POS conversion rates, and holiday anomalies only). "
-            "Try one of the example questions in README.md step 8."
+            "foot-traffic, POS conversion rates, and holiday anomalies only)."
         )
     print("\n===== GENERATED SQL =====\n")
     print(sql)
